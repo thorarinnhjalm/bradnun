@@ -36,7 +36,7 @@
       background: var(--bg-deep); color: var(--text-primary);
       font-family: var(--font-body); font-size: var(--text-body); line-height: 1.5;
       font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
-      user-select: none; touch-action: none;
+      -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none;
     }
     .hidden { display: none !important; }
     .game-stage { position: relative; width: 100%; height: 100dvh; overflow: hidden; background: var(--bg-deep); }
@@ -166,11 +166,13 @@
       font-size: var(--text-sm); font-weight: 600; cursor: pointer;
     }
     .touch-controls { display: none; pointer-events: auto; width: 100%; align-items: center; justify-content: space-between; gap: 0.5rem; }
-    .touch-dodge-group { display: flex; gap: 0.35rem; }
+    .touch-dodge-group { display: flex; gap: 0.45rem; }
     .touch-btn {
-      appearance: none; border: 1px solid var(--line-strong); border-radius: 0.625rem; padding: 0.6rem 0.72rem;
+      appearance: none; border: 1px solid var(--line-strong); border-radius: 0.6875rem;
+      min-height: 2.875rem; min-width: 3.5rem; padding: 0.7rem 0.9rem;
       background: var(--surface-glass); color: var(--text-primary); font-family: var(--font-body);
       font-size: var(--text-sm); font-weight: 600; cursor: pointer;
+      touch-action: none; -webkit-tap-highlight-color: transparent;
     }
     .touch-btn.active { background: var(--accent-coil); color: var(--accent-coil-ink); border-color: var(--accent-coil); }
     .touch-turbo { background: oklch(0.32 0.09 38 / 0.85); border-color: var(--accent-coil); }
@@ -1403,9 +1405,28 @@
       }));
     }
 
-    glCanvas.addEventListener('pointermove', e => { state.aimScreenX = e.clientX; state.aimScreenY = e.clientY; });
-    glCanvas.addEventListener('pointerdown', e => { sound.ensureStarted(); state.aimScreenX = e.clientX; state.aimScreenY = e.clientY; if (e.button===2) state.pRight=true; else state.pLeft=true; });
-    window.addEventListener('pointerup', e => { if (e.button===2) state.pRight=false; else state.pLeft=false; });
+    let aimPointerId = null;
+    glCanvas.addEventListener('pointermove', e => {
+      if (e.pointerType === 'mouse' || e.pointerId === aimPointerId) {
+        state.aimScreenX = e.clientX; state.aimScreenY = e.clientY;
+      }
+    });
+    glCanvas.addEventListener('pointerdown', e => {
+      sound.ensureStarted();
+      if (e.button === 2) {
+        state.pRight = true; state.aimScreenX = e.clientX; state.aimScreenY = e.clientY;
+      } else if (aimPointerId === null || e.pointerType === 'mouse') {
+        aimPointerId = e.pointerId; state.pLeft = true;
+        state.aimScreenX = e.clientX; state.aimScreenY = e.clientY;
+        try { glCanvas.setPointerCapture(e.pointerId); } catch {}
+      }
+    });
+    const releaseAimPointer = e => {
+      if (e.button === 2) state.pRight = false;
+      if (e.pointerId === aimPointerId) { aimPointerId = null; state.pLeft = false; }
+    };
+    window.addEventListener('pointerup', releaseAimPointer);
+    window.addEventListener('pointercancel', releaseAimPointer);
     glCanvas.addEventListener('contextmenu', e => e.preventDefault());
     window.addEventListener('keydown', e => {
       if (e.code==='Space' && state.mode==='playing') e.preventDefault();
@@ -1413,13 +1434,27 @@
       if (e.code==='KeyR') triggerCoolShot(); else if (e.code==='KeyQ') triggerHeatWave();
     });
     window.addEventListener('keyup', e => state.keys.delete(e.code));
-    window.addEventListener('blur', () => { state.keys.clear(); state.pLeft = state.pRight = false; });
+    window.addEventListener('blur', () => {
+      state.keys.clear(); aimPointerId = null;
+      state.pLeft = state.pRight = false; state.tDodge = 0; state.tDuck = false; state.tTurbo = false;
+    });
 
     const bindHold = (id, dn, up) => {
       const el = document.getElementById(id); if (!el) return;
-      const s = e => { e.preventDefault(); el.classList.add('active'); dn(); };
-      const u = e => { e.preventDefault(); el.classList.remove('active'); up(); };
-      el.addEventListener('pointerdown',s); el.addEventListener('pointerup',u); el.addEventListener('pointercancel',u); el.addEventListener('pointerleave',u);
+      let heldId = null;
+      const s = e => {
+        e.preventDefault(); e.stopPropagation();
+        heldId = e.pointerId; el.classList.add('active'); dn();
+        try { el.setPointerCapture(e.pointerId); } catch {}
+      };
+      const u = e => {
+        if (heldId !== null && e.pointerId !== heldId) return;
+        e.preventDefault(); heldId = null; el.classList.remove('active'); up();
+      };
+      el.addEventListener('pointerdown', s);
+      el.addEventListener('pointerup', u);
+      el.addEventListener('pointercancel', u);
+      el.addEventListener('lostpointercapture', u);
     };
     bindHold('touchLeft', ()=>state.tDodge=-1, ()=>{if(state.tDodge<0)state.tDodge=0;});
     bindHold('touchRight', ()=>state.tDodge=1, ()=>{if(state.tDodge>0)state.tDodge=0;});
